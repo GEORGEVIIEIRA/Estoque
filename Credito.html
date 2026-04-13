@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>ERP Estoque - Supermarket Real de Eden </title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<style>
+body { font-family: Arial; font-size: 14px; }
+.container { width: 190mm; margin: auto; }
+
+.botoes { margin: 10px 0; }
+button {
+    padding: 8px;
+    margin: 3px;
+    background: black;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+
+.header { text-align: center; margin: 10px 0; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td {
+    border: 1px solid black;
+    padding: 5px;
+    font-size: 12px;
+    text-align: center;
+}
+th { background: #eee; }
+
+.opcao { background: #e6e6e6; padding: 6px; }
+
+.total {
+    text-align: right;
+    font-size: 18px;
+    font-weight: bold;
+}
+
+.assinatura td { padding-top: 40px; }
+
+@media print {
+    .botoes { display: none; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="botoes">
+    <button onclick="window.print()">🖨️ Imprimir</button>
+    <button onclick="fileInput.click()">📂 Importar TXT</button>
+    <button onclick="gerarPDF()">📄 PDF</button>
+    <button onclick="limpar()">🧹 Limpar</button>
+    <button onclick="novoDocumento()">🆕 Novo</button>
+    <button onclick="resetarNumero()">♻️ Resetar Nº</button>
+
+    <input type="file" id="fileInput" accept=".txt" style="display:none;">
+</div>
+
+<div class="header">
+    <h1>SUPERMARKET REAL</h1>
+    <h2>Movimentação Interna de Estoque</h2>
+    <p>
+        Nº: <span id="numeroDoc"></span> |
+        Data: <span id="dataAtual"></span>
+    </p>
+</div>
+
+<table>
+<tr>
+<td class="opcao">( ) Falta<br>( ) Acerto<br>( ) Refeitório<br>( ) Imprópria<br>( ) Despesa</td>
+<td class="opcao">( ) Uso<br>( ) Padaria<br>( ) Salgados<br>( ) Laticínios<br>( ) Açougue</td>
+</tr>
+</table>
+
+<br>
+
+<table>
+<thead>
+<tr>
+<th>Cód</th>
+<th>Cód Barras</th>
+<th>Descrição</th>
+<th>Qtd</th>
+<th>R$ Unit</th>
+<th>Total</th>
+</tr>
+</thead>
+<tbody id="linhas"></tbody>
+</table>
+
+<br>
+
+<div class="total">
+TOTAL GERAL: R$ <span id="totalGeral">0.00</span>
+</div>
+
+<br>
+
+<table class="assinatura">
+<tr>
+<td>_____________________<br>Solicitante</td>
+<td>_____________________<br>Aprovado</td>
+<td>_____________________<br>Digitado</td>
+</tr>
+</table>
+
+</div>
+
+<script>
+
+// ================= DATA =================
+function gerarData() {
+    const hoje = new Date();
+    const d = String(hoje.getDate()).padStart(2, '0');
+    const m = String(hoje.getMonth() + 1).padStart(2, '0');
+    const a = hoje.getFullYear();
+    dataAtual.innerText = `${d}/${m}/${a}`;
+}
+
+// ================= NUMERO =================
+function gerarNumero() {
+    let n = localStorage.getItem("numeroMov") || 0;
+    n++;
+    localStorage.setItem("numeroMov", n);
+
+    let ano = new Date().getFullYear();
+    numeroDoc.innerText = String(n).padStart(5,'0') + "/" + ano;
+}
+
+// ================= NOVO =================
+function novoDocumento() {
+    limpar();
+    gerarData();
+    gerarNumero();
+}
+
+// ================= RESET =================
+function resetarNumero() {
+    if (confirm("Resetar numeração?")) {
+        localStorage.setItem("numeroMov", 0);
+        gerarNumero();
+    }
+}
+
+// ================= PDF =================
+function gerarPDF() {
+    if (typeof html2pdf === "undefined") {
+        alert("PDF não carregado");
+        return;
+    }
+    html2pdf().from(document.body).save();
+}
+
+// ================= IMPORTAR =================
+fileInput.addEventListener("change", e => {
+
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = e => {
+
+        const linhasTXT = e.target.result.split(/\r?\n/);
+        const mapa = {};
+
+        linhasTXT.forEach(linha => {
+
+            if (!linha.trim()) return;
+
+            linha = linha.replace(/^L/, "");
+
+            let nums = linha.match(/\d+/g);
+            if (!nums) return;
+
+            let qtd = parseInt(nums[nums.length - 1]) || 0;
+
+            let cod = "";
+            let barras = "";
+
+            nums.forEach(n => {
+                if (n.length === 13) barras = n;
+                else if (n.length === 6) cod = n;
+            });
+
+            let desc = linha
+                .replace(/\d{13}/, "")
+                .replace(/\d{6}/, "")
+                .replace(/XX/g, " ")
+                .replace(/UN\d+/g, "")
+                .replace(/\d+$/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+
+            if (!cod) return;
+
+            let key = cod + desc;
+
+            if (!mapa[key]) {
+                mapa[key] = { cod, barras, desc, qtd };
+            } else {
+                mapa[key].qtd += qtd;
+            }
+
+        });
+
+        render(Object.values(mapa));
+    };
+
+    reader.readAsText(file);
+});
+
+// ================= RENDER =================
+function render(itens) {
+
+    linhas.innerHTML = "";
+
+    itens.forEach(item => {
+
+        let tr = document.createElement("tr");
+
+        tr.innerHTML = `
+        <td>${item.cod}</td>
+        <td>${item.barras}</td>
+        <td>${item.desc}</td>
+        <td>${item.qtd}</td>
+        <td><input type="number" step="0.01" value="0"></td>
+        <td>0.00</td>
+        `;
+
+        linhas.appendChild(tr);
+    });
+
+    atualizarTotal();
+}
+
+// ================= TOTAL =================
+function atualizarTotal() {
+
+    let total = 0;
+
+    document.querySelectorAll("#linhas tr").forEach(tr => {
+
+        let qtd = parseInt(tr.children[3].innerText) || 0;
+        let unit = parseFloat(tr.children[4].querySelector("input").value) || 0;
+
+        let sub = qtd * unit;
+
+        tr.children[5].innerText = sub.toFixed(2);
+
+        total += sub;
+
+        tr.children[4].querySelector("input").oninput = atualizarTotal;
+    });
+
+    totalGeral.innerText = total.toFixed(2);
+}
+
+// ================= LIMPAR =================
+function limpar() {
+    linhas.innerHTML = "";
+    totalGeral.innerText = "0.00";
+}
+
+// ================= INIT =================
+window.onload = () => {
+    gerarData();
+
+    let n = localStorage.getItem("numeroMov") || 0;
+    let ano = new Date().getFullYear();
+    numeroDoc.innerText = String(n).padStart(5,'0') + "/" + ano;
+};
+
+</script>
+
+</body>
+</html>
